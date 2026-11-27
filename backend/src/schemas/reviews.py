@@ -12,3 +12,5 @@ class ReviewCreate(BaseModel):
 class ReviewInfo(ReviewCreate):
     run_id: int
     created_at: str
+    signed: bool = False
+    snapshot: dict | None = None

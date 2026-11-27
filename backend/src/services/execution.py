@@ -1,19 +1,19 @@
-import json
 import logging
 
 from sqlalchemy import select, update
 
 from src.config.database import Session
 from src.constants.workflow import RunStatus
-from src.domain.project import analyze
 from src.models.dataset import Dataset
 from src.models.run import Run
 from src.services.audit import record
+from src.services.range_workflow import resume_run_ranges
 
 
 def recover_jobs():
     with Session.begin() as session:
-        session.execute(update(Run).where(Run.status == RunStatus.RUNNING).values(status=RunStatus.QUEUED))
+        session.execute(update(Run).where(Run.status == RunStatus.RUNNING).values(
+            status=RunStatus.QUEUED, claim_token=None))
 
 
 def claim():
@@ -28,23 +28,31 @@ def claim():
         return run.id, dataset.rows, run.settings
 
 
-def execute(job):
-    run_id, rows, settings = job
-    result = None
-    error_message = None
-    try:
-        result = analyze(rows, settings)
-        json.dumps(result, ensure_ascii=False, allow_nan=False)
-    except ValueError as error:
-        result = None
-        error_message = str(error)
-    except Exception:
-        logging.getLogger(__name__).exception('计算运行 %s 失败', run_id)
-        result = None
-        error_message = '计算遇到内部错误，请检查台账后重试。'
+def _fail(run_id, error_message):
     with Session.begin() as session:
         run = session.get(Run, run_id)
-        run.status = RunStatus.FAILED if error_message is not None else RunStatus.COMPLETED
-        run.result = result
+        if run is None:
+            return
+        run.status = RunStatus.FAILED
         run.error = error_message
         record(session, 'run.' + run.status, run.id)
+
+
+def execute(job):
+    run_id, _rows, _settings = job
+    try:
+        # The service commits each resolved range finding before moving on, so
+        # a later crash leaves checkpoints that a second worker can resume.
+        with Session() as session:
+            resume_run_ranges(session, run_id)
+            run = session.get(Run, run_id)
+            if run is not None:
+                run.status = RunStatus.COMPLETED
+                run.error = None
+                record(session, 'run.' + RunStatus.COMPLETED, run.id)
+                session.commit()
+    except ValueError as error:
+        _fail(run_id, str(error))
+    except Exception:
+        logging.getLogger(__name__).exception('计算运行 %s 失败', run_id)
+        _fail(run_id, '计算遇到内部错误，请检查台账后重试。')

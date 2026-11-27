@@ -26,6 +26,14 @@ curl -fsS http://127.0.0.1:19438/api/spec
 3. `POST /api/runs` 提交 `{"label":"周五复测单","dataset_id":1,"settings":{"nu":0.12,"reference_quantile":0.92}}`。
 4. `GET /api/runs/{id}` 检查优先复测、系列待查及记录区间。`POST /api/runs/{id}/review` 提交 `{"decision":"approved","note":"已确认同批复测安排"}`。
 5. 从 `/api/runs/{id}/export/badge_retest` 下载扣件、原始读数、复测口径及最近历史参照件。`series_calibration` 和 `calibration_parts` 可单独导出。
+6. 旧台架单元格可直接填写闭区间，例如 `3.1~3.4`、`[3.1,3.4]` 或 `3.1-3.4`。系统沿用同版型 SVM 与校准复测线核查整个取值盒：全部可能分数严格越线才排复测，全部不越线才留档；同时存在越线/不越线取值转人工，中断或预算内未查清的范围在交班单的 `manual_unresolved` 区单列。
+7. `POST /api/runs/{id}/resume` 从已持久化的范围检查点续跑；`GET /api/runs/{id}/handover` 或 `/api/handovers/{id}` 查看分类交接单。复核签核会冻结当时已定下的结果与实物去向；签核后才落定的判定只进入 `post_sign_basis`，不回改已签交接单。
+
+## 读数范围、续跑与签核并发
+
+- 领域入口为 `src/domain/range_checks.py`：`investigate_range()` 返回 `all_above`、`all_below`、`mixed` 或 `unresolved`，检查点是 JSON 可序列化字典；`resume()`/`analyze(..., checkpoint=...)` 可从尚未查清的子区间继续。
+- 交接报表同时提供 `shift_handover`、`handover_retest`、`handover_archive`、`handover_manual_mixed`、`handover_unresolved` 等导出键，便于交接单分类分写。
+- 范围判定落库在 `range_findings`，签核快照在 `reviews.snapshot` 与 `handover_orders`。签核和判定都先争用 `analysis_runs` 行锁，以提交顺序作为“签前/签后”的并发边界。
 
 ## 模型与适用范围
 

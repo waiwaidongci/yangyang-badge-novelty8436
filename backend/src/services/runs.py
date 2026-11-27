@@ -64,7 +64,21 @@ def export_table(session, run_id, key, actor):
     run, review = get_run(session, run_id, actor)
     if review is None or review.decision != Decision.APPROVED:
         raise HTTPException(409, '复核通过后可下载正式 CSV')
-    for table in run.result['tables']:
+    tables = None
+    if isinstance(review.snapshot, dict):
+        tables = review.snapshot.get('tables')
+    if not tables:
+        tables = run.result['tables'] if run.result else []
+    for table in tables:
         if table['key'] == key:
             return table
+    # Stable aliases: callers may request the generic handover key even when the
+    # signed snapshot was produced by an older/newer table naming convention.
+    aliases = {'handover': 'shift_handover', 'handovers': 'shift_handover',
+               'handover_sheet': 'shift_handover', 'range_handover': 'shift_handover'}
+    target = aliases.get(key)
+    if target:
+        for table in tables:
+            if table['key'] == target:
+                return table
     raise LookupError('找不到结果表')

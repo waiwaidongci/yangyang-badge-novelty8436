@@ -5,11 +5,15 @@ from src.constants.workflow import RunStatus
 from src.models.review import Review
 from src.models.run import Run
 from src.services.audit import record
+from src.services.handovers import sign_current_handover
 from src.utils.time import utc_stamp
 
 
 def review_info(review):
-    return {'run_id': review.run_id, 'decision': review.decision, 'note': review.note, 'created_at': review.created_at}
+    return {'run_id': review.run_id, 'decision': review.decision, 'note': review.note,
+            'created_at': review.created_at,
+            'signed': bool(getattr(review, 'snapshot', None)),
+            'snapshot': getattr(review, 'snapshot', None)}
 
 
 def submit(session, run_id, payload, actor):
@@ -21,6 +25,10 @@ def submit(session, run_id, payload, actor):
     review = Review(run_id=run_id, reviewer_id=actor.id, decision=payload.decision,
                     note=payload.note, created_at=utc_stamp())
     session.add(review)
+    session.flush()
+    # Build and freeze the handover while holding the run row lock.  A range
+    # judgment that acquires that lock afterwards becomes post-sign basis only.
+    sign_current_handover(session, run, review)
     record(session, 'review.' + payload.decision, run_id, actor.id)
     session.commit()
     return review_info(review)

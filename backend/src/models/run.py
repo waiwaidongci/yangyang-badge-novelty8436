@@ -16,3 +16,6 @@ class Run(Base):
     settings: Mapped[dict] = mapped_column(JSON)
     result: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     error: Mapped[str | None] = mapped_column(Text)
+    progress: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    checkpoint: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    claim_token: Mapped[str | None] = mapped_column(String(64), nullable=True)
